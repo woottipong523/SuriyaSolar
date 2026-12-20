@@ -1,0 +1,174 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Deny all unmatched reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'onetony529@gmail.com' ||
+        request.auth.token.email == 'woottipong523@psru.ac.th'
+      );
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints (Synchronized with firebase-blueprint.json) ---
+    function isValidDateString(val) {
+      return val is string &&
+        val.size() == 10 &&
+        val.matches('^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function isValidSiteStats(data) {
+      return data.keys().hasAll(['totalVisits', 'dailyCount', 'lastVisitedDate', 'lastVisitedAt']) &&
+        data.keys().hasOnly(['totalVisits', 'dailyCount', 'lastVisitedDate', 'lastVisitedAt']) &&
+        data.totalVisits is int &&
+        data.totalVisits >= 1 &&
+        data.dailyCount is int &&
+        data.dailyCount >= 1 &&
+        isValidDateString(data.lastVisitedDate) &&
+        data.lastVisitedAt == request.time;
+    }
+
+    function isValidSiteStatsIncrement() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+          'totalVisits',
+          'dailyCount',
+          'lastVisitedDate',
+          'lastVisitedAt'
+        ]) &&
+        incoming().totalVisits == existing().totalVisits + 1 &&
+        (
+          (incoming().lastVisitedDate == existing().lastVisitedDate &&
+            incoming().dailyCount == existing().dailyCount + 1) ||
+          (incoming().lastVisitedDate != existing().lastVisitedDate &&
+            incoming().dailyCount == 1)
+        );
+    }
+
+    function isValidVisitLog(data) {
+      return data.keys().hasAll([
+          'sessionId',
+          'deviceType',
+          'selectedSize',
+          'region',
+          'referrer',
+          'language',
+          'screenSize',
+          'visitedDate',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'sessionId',
+          'deviceType',
+          'selectedSize',
+          'region',
+          'referrer',
+          'language',
+          'screenSize',
+          'visitedDate',
+          'createdAt'
+        ]) &&
+        data.sessionId is string &&
+        data.sessionId.size() >= 8 &&
+        data.sessionId.size() <= 64 &&
+        data.sessionId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.deviceType is string &&
+        data.deviceType.size() <= 16 &&
+        data.deviceType in ['mobile', 'tablet', 'desktop'] &&
+        data.selectedSize is string &&
+        data.selectedSize.size() <= 8 &&
+        data.selectedSize in ['3kw', '5kw', '10kw'] &&
+        data.region is string &&
+        data.region.size() <= 16 &&
+        data.region in ['central', 'north', 'northeast', 'south'] &&
+        data.referrer is string &&
+        data.referrer.size() <= 120 &&
+        data.language is string &&
+        data.language.size() <= 20 &&
+        data.screenSize is string &&
+        data.screenSize.size() <= 24 &&
+        data.screenSize.matches('^[0-9]{2,5}x[0-9]{2,5}$') &&
+        isValidDateString(data.visitedDate) &&
+        data.createdAt == request.time;
+    }
+
+    // --- Collection: site_stats (Public Aggregate Counter) ---
+    match /site_stats/{statsId} {
+      // Only the single 'overview' aggregate counter document is publicly readable
+      allow get: if isValidId(statsId) && statsId == 'overview';
+      allow list: if false;
+
+      // Initial seed of overview counter must start at exactly 1
+      allow create: if isValidId(statsId) &&
+        statsId == 'overview' &&
+        isValidSiteStats(incoming()) &&
+        incoming().totalVisits == 1 &&
+        incoming().dailyCount == 1;
+
+      // Atomic +1 increment action only (no arbitrary jumps or rollbacks)
+      allow update: if isValidId(statsId) &&
+        statsId == 'overview' &&
+        isValidSiteStats(incoming()) &&
+        isValidSiteStatsIncrement();
+
+      allow delete: if false;
+    }
+
+    // --- Collection: visit_logs (Immutable Session History) ---
+    match /visit_logs/{visitId} {
+      // Only verified administrators can read or list detailed visitor history
+      allow get: if isValidId(visitId) && isAdmin();
+      allow list: if isAdmin();
+
+      // Any website visitor may record a strictly validated non-PII session log
+      // Atomically requires the overview stats counter document to exist after the batch
+      allow create: if isValidId(visitId) &&
+        isValidVisitLog(incoming()) &&
+        existsAfter(/databases/$(database)/documents/site_stats/overview);
+
+      // Logs are strictly append-only (immutable)
+      allow update: if false;
+
+      // Verified admins may prune old visit logs
+      allow delete: if isValidId(visitId) && isAdmin();
+    }
+
+    // --- Collection: admins (Trusted RBAC Registry) ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isVerifiedUser() && request.auth.uid == adminUid;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+  }
+}

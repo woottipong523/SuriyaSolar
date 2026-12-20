@@ -1,0 +1,6 @@
+{
+  "name": "SuriyaSolar — เครื่องคำนวณโซลาร์รูฟท็อปภาคประชาชน",
+  "description": "พอร์ทัลคำนวณความคุ้มค่าโซลาร์เซลล์บ้านอยู่อาศัย ขนาด 3kW 5kW 10kW พร้อมสิทธิอุดหนุนภาครัฐ 75,000 บาท คำนวณเครื่องใช้ไฟฟ้า กราฟ ROI และส่งออกรายงาน PDF",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,136 @@
+{
+  "entities": {
+    "SiteStats": {
+      "title": "SiteStats",
+      "description": "Aggregated public visit counters for SuriyaSolar portal.",
+      "type": "object",
+      "properties": {
+        "totalVisits": {
+          "type": "integer",
+          "description": "Total cumulative page visits recorded."
+        },
+        "dailyCount": {
+          "type": "integer",
+          "description": "Visit count for the current UTC/local date string."
+        },
+        "lastVisitedDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+          "description": "Date string in YYYY-MM-DD format."
+        },
+        "lastVisitedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest recorded visit."
+        }
+      },
+      "required": ["totalVisits", "dailyCount", "lastVisitedDate", "lastVisitedAt"]
+    },
+    "VisitLog": {
+      "title": "VisitLog",
+      "description": "Non-PII visit log entry recorded once per visitor session.",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Client-generated opaque session identifier."
+        },
+        "deviceType": {
+          "type": "string",
+          "enum": ["mobile", "tablet", "desktop"],
+          "maxLength": 16,
+          "description": "Visitor device form factor."
+        },
+        "selectedSize": {
+          "type": "string",
+          "enum": ["3kw", "5kw", "10kw"],
+          "maxLength": 8,
+          "description": "Initial or active solar package size."
+        },
+        "region": {
+          "type": "string",
+          "enum": ["central", "north", "northeast", "south"],
+          "maxLength": 16,
+          "description": "Selected Thailand region."
+        },
+        "referrer": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Sanitized referring hostname or 'direct'."
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Browser language code (e.g. th-TH)."
+        },
+        "screenSize": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^[0-9]{2,5}x[0-9]{2,5}$",
+          "description": "Viewport resolution string such as 1440x900."
+        },
+        "visitedDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+          "description": "Date string in YYYY-MM-DD format."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the visit was recorded."
+        }
+      },
+      "required": [
+        "sessionId",
+        "deviceType",
+        "selectedSize",
+        "region",
+        "referrer",
+        "language",
+        "screenSize",
+        "visitedDate",
+        "createdAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted administrator lookup document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120,
+          "description": "Verified administrator email."
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["email", "grantedAt"]
+    }
+  },
+  "firestore": {
+    "/site_stats/{statsId}": {
+      "schema": { "$ref": "#/entities/SiteStats" },
+      "description": "Public aggregate visit counter document (strictly keyed as 'overview')."
+    },
+    "/visit_logs/{visitId}": {
+      "schema": { "$ref": "#/entities/VisitLog" },
+      "description": "Immutable session visit history logs readable and deletable only by verified admins."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Trusted RBAC admin lookup collection (read-only for self/admin, no client self-assignment)."
+    }
+  }
+}

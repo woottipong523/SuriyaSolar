@@ -1,0 +1,200 @@
+/**
+ * Security Rules Verification Spec for SuriyaSolar Visitor History
+ * Documents all 12 Dirty Dozen payloads that MUST be rejected with PERMISSION_DENIED
+ * by firestore.rules.
+ */
+
+export interface DirtyDozenCase {
+  id: number;
+  name: string;
+  operation: 'create' | 'update' | 'delete' | 'get' | 'list';
+  path: string;
+  auth: { uid: string; email?: string; email_verified?: boolean } | null;
+  payload?: Record<string, unknown>;
+  expected: 'PERMISSION_DENIED';
+  blockedBy: string;
+}
+
+export const DIRTY_DOZEN_TESTS: DirtyDozenCase[] = [
+  {
+    id: 1,
+    name: 'Shadow Field Injection on VisitLog',
+    operation: 'create',
+    path: 'visit_logs/visit_001',
+    auth: null,
+    payload: {
+      sessionId: 'sess_12345678',
+      deviceType: 'desktop',
+      selectedSize: '5kw',
+      region: 'central',
+      referrer: 'direct',
+      language: 'th-TH',
+      screenSize: '1440x900',
+      visitedDate: '2026-12-19',
+      createdAt: 'SERVER_TIMESTAMP',
+      isAdmin: true,
+    },
+    expected: 'PERMISSION_DENIED',
+    blockedBy: 'isValidVisitLog keys().hasOnly(...)',
+  },
+  {
+    id: 2,
+    name: 'Unverified Admin Email Spoofing',
+    operation: 'list',
+    path: 'visit_logs',
+    auth: { uid: 'spoof-uid', email: 'onetony529@gmail.com', email_verified: false },
+    expected: 'PERMISSION_DENIED',
+    blockedBy: 'isAdmin() requires request.auth.token.email_verified == true',
+  },
+  {
+    id: 3,
+    name: 'Non-Admin Listing Visit Logs',
+    operation: 'list',
+    path: 'visit_logs',
+    auth: { uid: 'regular-user', email: 'user@example.com', email_verified: true },
+    expected: 'PERMISSION_DENIED',
+    blockedBy: 'allow list: if isAdmin()',
+  },
+  {
+    id: 4,
+    name: 'Unauthenticated Reading Visit Logs',
+    operation: 'get',
+    path: 'visit_logs/visit_001',
+    auth: null,
+    expected: 'PERMISSION_DENIED',
+    blockedBy: 'allow get: if isAdmin()',
+  },
+  {
+    id: 5,
+    name: 'VisitLog Mutation (Immutable Log)',
+    operation: 'update',
+    path: 'visit_logs/visit_001',
+    auth: { uid: 'admin-uid', email: 'onetony529@gmail.com', email_verified: true },
+    payload: { referrer: 'tampered' },
+    expected: 'PERMISSION_DENIED',
+    blockedBy: 'allow update: if false',
+  },
+  {
+    id: 6,
+    name: 'ID Poisoning Attack',
+    operation: 'create',
+    path: `visit_logs/${'a'.repeat(180)}`,
+    auth: null,
+    payload: {
+      sessionId: 'sess_12345678',
+      deviceType: 'mobile',
+      selectedSize: '3kw',
+      region: 'north',
+      referrer: 'direct',
+      language: 'th-TH',
+      screenSize: '390x844',
+      visitedDate: '2026-12-19',
+      createdAt: 'SERVER_TIMESTAMP',
+    },
+    expected: 'PERMISSION_DENIED',
+    blockedBy: 'isValidId(visitId) enforces size <= 128 and regex',
+  },
+  {
+    id: 7,
+    name: 'Oversized Referrer (Denial of Wallet)',
+    operation: 'create',
+    path: 'visit_logs/visit_002',
+    auth: null,
+    payload: {
+      sessionId: 'sess_12345678',
+      deviceType: 'desktop',
+      selectedSize: '10kw',
+      region: 'south',
+      referrer: 'x'.repeat(5000),
+      language: 'th-TH',
+      screenSize: '1920x1080',
+      visitedDate: '2026-12-19',
+      createdAt: 'SERVER_TIMESTAMP',
+    },
+    expected: 'PERMISSION_DENIED',
+    blockedBy: 'isValidVisitLog enforces referrer.size() <= 120',
+  },
+  {
+    id: 8,
+    name: 'Fake Client Timestamp',
+    operation: 'create',
+    path: 'visit_logs/visit_003',
+    auth: null,
+    payload: {
+      sessionId: 'sess_12345678',
+      deviceType: 'tablet',
+      selectedSize: '5kw',
+      region: 'northeast',
+      referrer: 'direct',
+      language: 'th-TH',
+      screenSize: '1024x768',
+      visitedDate: '2026-12-19',
+      createdAt: '2020-01-01T00:00:00Z',
+    },
+    expected: 'PERMISSION_DENIED',
+    blockedBy: 'incoming().createdAt == request.time',
+  },
+  {
+    id: 9,
+    name: 'Invalid Enum Poisoning',
+    operation: 'create',
+    path: 'visit_logs/visit_004',
+    auth: null,
+    payload: {
+      sessionId: 'sess_12345678',
+      deviceType: 'botnet',
+      selectedSize: '99kw',
+      region: 'mars',
+      referrer: 'direct',
+      language: 'th-TH',
+      screenSize: '1440x900',
+      visitedDate: '2026-12-19',
+      createdAt: 'SERVER_TIMESTAMP',
+    },
+    expected: 'PERMISSION_DENIED',
+    blockedBy: 'isValidVisitLog enum allowlists',
+  },
+  {
+    id: 10,
+    name: 'Counter Inflation Attack',
+    operation: 'update',
+    path: 'site_stats/overview',
+    auth: null,
+    payload: {
+      totalVisits: 999999,
+      dailyCount: 999999,
+      lastVisitedDate: '2026-12-19',
+      lastVisitedAt: 'SERVER_TIMESTAMP',
+    },
+    expected: 'PERMISSION_DENIED',
+    blockedBy: 'incoming().totalVisits == existing().totalVisits + 1',
+  },
+  {
+    id: 11,
+    name: 'Arbitrary Stats Document Injection',
+    operation: 'create',
+    path: 'site_stats/fake_doc',
+    auth: null,
+    payload: {
+      totalVisits: 1,
+      dailyCount: 1,
+      lastVisitedDate: '2026-12-19',
+      lastVisitedAt: 'SERVER_TIMESTAMP',
+    },
+    expected: 'PERMISSION_DENIED',
+    blockedBy: "statsId == 'overview'",
+  },
+  {
+    id: 12,
+    name: 'Privilege Escalation on Admins Collection',
+    operation: 'create',
+    path: 'admins/attacker-uid',
+    auth: { uid: 'attacker-uid', email: 'attacker@example.com', email_verified: true },
+    payload: {
+      email: 'attacker@example.com',
+      grantedAt: 'SERVER_TIMESTAMP',
+    },
+    expected: 'PERMISSION_DENIED',
+    blockedBy: 'admins collection forbids client writes',
+  },
+];

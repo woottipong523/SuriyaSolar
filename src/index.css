@@ -1,0 +1,136 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Anuphan", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+html {
+  scroll-behavior: smooth;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  background-color: #f3f9f8;
+  color: #0a2024;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+html.dark body {
+  background-color: #061215;
+  color: #ebf7f6;
+}
+
+/* Crisp tabular numerals for financial and energy figures */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom accessible range slider in green-cyan palette */
+input[type="range"].solar-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  border-radius: 999px;
+  background: #d5e7e6;
+  outline: none;
+  cursor: pointer;
+}
+
+html.dark input[type="range"].solar-slider {
+  background: #1a373d;
+}
+
+input[type="range"].solar-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #0d9488;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(6, 78, 59, 0.25);
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+
+html.dark input[type="range"].solar-slider::-webkit-slider-thumb {
+  background: #2dd4bf;
+  border: 3px solid #061215;
+  box-shadow: 0 2px 8px rgba(45, 212, 191, 0.35);
+}
+
+input[type="range"].solar-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+input[type="range"].solar-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #0d9488;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(6, 78, 59, 0.25);
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+
+html.dark input[type="range"].solar-slider::-moz-range-thumb {
+  background: #2dd4bf;
+  border: 3px solid #061215;
+}
+
+input[type="range"].solar-slider:focus-visible {
+  outline: 2px solid #0891b2;
+  outline-offset: 4px;
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* Print optimization for crisp A4 PDF report */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only-report {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    overflow: visible !important;
+  }
+}
