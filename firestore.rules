@@ -76,6 +76,55 @@ service cloud.firestore {
         );
     }
 
+    function isValidDailyStats(data, dateId) {
+      return data.keys().hasAll([
+          'date',
+          'visits',
+          'mobileVisits',
+          'tabletVisits',
+          'desktopVisits',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'date',
+          'visits',
+          'mobileVisits',
+          'tabletVisits',
+          'desktopVisits',
+          'updatedAt'
+        ]) &&
+        isValidDateString(data.date) &&
+        data.date == dateId &&
+        data.visits is int &&
+        data.visits >= 1 &&
+        data.mobileVisits is int &&
+        data.mobileVisits >= 0 &&
+        data.tabletVisits is int &&
+        data.tabletVisits >= 0 &&
+        data.desktopVisits is int &&
+        data.desktopVisits >= 0 &&
+        (data.mobileVisits + data.tabletVisits + data.desktopVisits) == data.visits &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidDailyStatsIncrement() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+          'visits',
+          'mobileVisits',
+          'tabletVisits',
+          'desktopVisits',
+          'updatedAt'
+        ]) &&
+        incoming().date == existing().date &&
+        incoming().visits == existing().visits + 1 &&
+        incoming().mobileVisits >= existing().mobileVisits &&
+        incoming().mobileVisits <= existing().mobileVisits + 1 &&
+        incoming().tabletVisits >= existing().tabletVisits &&
+        incoming().tabletVisits <= existing().tabletVisits + 1 &&
+        incoming().desktopVisits >= existing().desktopVisits &&
+        incoming().desktopVisits <= existing().desktopVisits + 1;
+    }
+
     function isValidVisitLog(data) {
       return data.keys().hasAll([
           'sessionId',
@@ -125,18 +174,15 @@ service cloud.firestore {
 
     // --- Collection: site_stats (Public Aggregate Counter) ---
     match /site_stats/{statsId} {
-      // Only the single 'overview' aggregate counter document is publicly readable
       allow get: if isValidId(statsId) && statsId == 'overview';
       allow list: if false;
 
-      // Initial seed of overview counter must start at exactly 1
       allow create: if isValidId(statsId) &&
         statsId == 'overview' &&
         isValidSiteStats(incoming()) &&
         incoming().totalVisits == 1 &&
         incoming().dailyCount == 1;
 
-      // Atomic +1 increment action only (no arbitrary jumps or rollbacks)
       allow update: if isValidId(statsId) &&
         statsId == 'overview' &&
         isValidSiteStats(incoming()) &&
@@ -145,22 +191,34 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // --- Collection: daily_stats (Public Daily Aggregate Summary) ---
+    match /daily_stats/{dateId} {
+      // Deterministic date-keyed reads only; collection listing disabled
+      allow get: if isValidDateString(dateId);
+      allow list: if false;
+
+      allow create: if isValidDateString(dateId) &&
+        isValidDailyStats(incoming(), dateId) &&
+        incoming().visits == 1 &&
+        existsAfter(/databases/$(database)/documents/site_stats/overview);
+
+      allow update: if isValidDateString(dateId) &&
+        isValidDailyStats(incoming(), dateId) &&
+        isValidDailyStatsIncrement();
+
+      allow delete: if false;
+    }
+
     // --- Collection: visit_logs (Immutable Session History) ---
     match /visit_logs/{visitId} {
-      // Only verified administrators can read or list detailed visitor history
       allow get: if isValidId(visitId) && isAdmin();
       allow list: if isAdmin();
 
-      // Any website visitor may record a strictly validated non-PII session log
-      // Atomically requires the overview stats counter document to exist after the batch
       allow create: if isValidId(visitId) &&
         isValidVisitLog(incoming()) &&
         existsAfter(/databases/$(database)/documents/site_stats/overview);
 
-      // Logs are strictly append-only (immutable)
       allow update: if false;
-
-      // Verified admins may prune old visit logs
       allow delete: if isValidId(visitId) && isAdmin();
     }
 

@@ -31,6 +31,15 @@ export interface SiteStatsRecord {
   lastVisitedAt: Date | null;
 }
 
+export interface DailyStatsPoint {
+  date: string;
+  label: string;
+  visits: number;
+  mobileVisits: number;
+  tabletVisits: number;
+  desktopVisits: number;
+}
+
 export interface VisitLogRecord {
   id: string;
   sessionId: string;
@@ -44,25 +53,36 @@ export interface VisitLogRecord {
   createdAt: Date | null;
 }
 
-function getBangkokDateString(): string {
+export function getBangkokDateString(offsetDays = 0): string {
+  const target = new Date(Date.now() + offsetDays * 86400000);
   try {
     const formatted = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Bangkok',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
-    }).format(new Date());
+    }).format(target);
     if (DATE_REGEX.test(formatted)) {
       return formatted;
     }
   } catch {
     // fallback below
   }
-  const now = new Date();
-  const y = now.getUTCFullYear();
-  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(now.getUTCDate()).padStart(2, '0');
+  const y = target.getUTCFullYear();
+  const m = String(target.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(target.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function formatShortThaiDate(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return dateStr;
+  const dateObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  return new Intl.DateTimeFormat('th-TH', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'Asia/Bangkok',
+  }).format(dateObj);
 }
 
 function detectDeviceType(): DeviceType {
@@ -124,6 +144,44 @@ export async function fetchSiteStats(): Promise<SiteStatsRecord | null> {
   }
 }
 
+export async function fetchLast7DaysStats(): Promise<DailyStatsPoint[]> {
+  const dates: string[] = [];
+  for (let offset = -6; offset <= 0; offset++) {
+    dates.push(getBangkokDateString(offset));
+  }
+
+  try {
+    const snaps = await Promise.all(
+      dates.map((dateStr) => getDoc(doc(db, 'daily_stats', dateStr)))
+    );
+
+    return dates.map((dateStr, idx) => {
+      const snap = snaps[idx];
+      if (!snap.exists()) {
+        return {
+          date: dateStr,
+          label: formatShortThaiDate(dateStr),
+          visits: 0,
+          mobileVisits: 0,
+          tabletVisits: 0,
+          desktopVisits: 0,
+        };
+      }
+      const d = snap.data();
+      return {
+        date: dateStr,
+        label: formatShortThaiDate(dateStr),
+        visits: typeof d.visits === 'number' ? d.visits : 0,
+        mobileVisits: typeof d.mobileVisits === 'number' ? d.mobileVisits : 0,
+        tabletVisits: typeof d.tabletVisits === 'number' ? d.tabletVisits : 0,
+        desktopVisits: typeof d.desktopVisits === 'number' ? d.desktopVisits : 0,
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'daily_stats');
+  }
+}
+
 export async function recordPageVisitOnce(
   selectedSize: SolarSizeKey,
   region: RegionKey
@@ -137,15 +195,17 @@ export async function recordPageVisitOnce(
     // sessionStorage unavailable; proceed with caution
   }
 
-  const todayStr = getBangkokDateString();
+  const todayStr = getBangkokDateString(0);
+  const deviceType = detectDeviceType();
   const sessionId = generateSafeId('sess');
   const visitId = generateSafeId('visit');
   const statsRef = doc(db, 'site_stats', 'overview');
+  const dailyRef = doc(db, 'daily_stats', todayStr);
   const visitRef = doc(db, 'visit_logs', visitId);
 
   const visitPayload = {
     sessionId,
-    deviceType: detectDeviceType(),
+    deviceType,
     selectedSize,
     region,
     referrer: getSanitizedReferrer(),
@@ -160,7 +220,11 @@ export async function recordPageVisitOnce(
     let nextDaily = 1;
 
     await runTransaction(db, async (tx) => {
-      const statsSnap = await tx.get(statsRef);
+      const [statsSnap, dailySnap] = await Promise.all([
+        tx.get(statsRef),
+        tx.get(dailyRef),
+      ]);
+
       if (!statsSnap.exists()) {
         nextTotal = 1;
         nextDaily = 1;
@@ -184,6 +248,35 @@ export async function recordPageVisitOnce(
           dailyCount: nextDaily,
           lastVisitedDate: todayStr,
           lastVisitedAt: serverTimestamp(),
+        });
+      }
+
+      const incMobile = deviceType === 'mobile' ? 1 : 0;
+      const incTablet = deviceType === 'tablet' ? 1 : 0;
+      const incDesktop = deviceType === 'desktop' ? 1 : 0;
+
+      if (!dailySnap.exists()) {
+        tx.set(dailyRef, {
+          date: todayStr,
+          visits: 1,
+          mobileVisits: incMobile,
+          tabletVisits: incTablet,
+          desktopVisits: incDesktop,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const prevDailyDoc = dailySnap.data();
+        const prevVisits = typeof prevDailyDoc.visits === 'number' ? prevDailyDoc.visits : 0;
+        const prevM = typeof prevDailyDoc.mobileVisits === 'number' ? prevDailyDoc.mobileVisits : 0;
+        const prevT = typeof prevDailyDoc.tabletVisits === 'number' ? prevDailyDoc.tabletVisits : 0;
+        const prevD = typeof prevDailyDoc.desktopVisits === 'number' ? prevDailyDoc.desktopVisits : 0;
+
+        tx.update(dailyRef, {
+          visits: prevVisits + 1,
+          mobileVisits: prevM + incMobile,
+          tabletVisits: prevT + incTablet,
+          desktopVisits: prevD + incDesktop,
+          updatedAt: serverTimestamp(),
         });
       }
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Banknote,
   BarChart2,
@@ -37,7 +37,14 @@ import { SolarCharts } from './components/SolarCharts';
 import { PdfReportModal } from './components/PdfReportModal';
 import { DeveloperProfile } from './components/DeveloperProfile';
 import { VisitorHistoryModal } from './components/VisitorHistoryModal';
-import { recordPageVisitOnce, SiteStatsRecord } from './lib/visitTracker';
+import { VisitorStatsSection } from './components/VisitorStatsSection';
+import {
+  DailyStatsPoint,
+  fetchLast7DaysStats,
+  fetchSiteStats,
+  recordPageVisitOnce,
+  SiteStatsRecord,
+} from './lib/visitTracker';
 
 const STORAGE_THEME_KEY = 'suriyasolar-theme';
 
@@ -75,19 +82,47 @@ export default function App() {
   const [loanYears, setLoanYears] = useState<number>(7);
   const [pdfOpen, setPdfOpen] = useState<boolean>(false);
   const [visitStats, setVisitStats] = useState<SiteStatsRecord | null>(null);
+  const [dailyStats, setDailyStats] = useState<DailyStatsPoint[]>([]);
+  const [visitorLoading, setVisitorLoading] = useState<boolean>(true);
+  const [visitorError, setVisitorError] = useState<string>('');
   const [visitHistoryOpen, setVisitHistoryOpen] = useState<boolean>(false);
+
+  const refreshVisitorStats = useCallback(async () => {
+    setVisitorLoading(true);
+    setVisitorError('');
+    try {
+      const [overview, last7] = await Promise.all([
+        fetchSiteStats(),
+        fetchLast7DaysStats(),
+      ]);
+      if (overview) setVisitStats(overview);
+      setDailyStats(last7);
+    } catch {
+      setVisitorError('ไม่สามารถดึงข้อมูลสถิติผู้เข้าชมจาก Firebase ได้ชั่วคราว กรุณาลองกดรีเฟรชอีกครั้ง');
+    } finally {
+      setVisitorLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
-    void recordPageVisitOnce('5kw', 'central')
-      .then((stats) => {
-        if (active && stats) {
-          setVisitStats(stats);
+    const initVisitors = async () => {
+      setVisitorLoading(true);
+      try {
+        const recorded = await recordPageVisitOnce('5kw', 'central');
+        const last7 = await fetchLast7DaysStats();
+        if (!active) return;
+        if (recorded) setVisitStats(recorded);
+        setDailyStats(last7);
+      } catch {
+        if (active) {
+          setVisitorError('ไม่สามารถเชื่อมต่อข้อมูลผู้เข้าชมจาก Firebase ได้ชั่วคราว');
         }
-      })
-      .catch(() => {
-        // Keep calculator functional even if Firestore is temporarily unreachable
-      });
+      } finally {
+        if (active) setVisitorLoading(false);
+      }
+    };
+    void initVisitors();
     return () => {
       active = false;
     };
@@ -668,7 +703,18 @@ export default function App() {
           </div>
         </section>
 
-        {/* 05. Developer Profile */}
+        {/* 05. Live Visitor Statistics from Firebase */}
+        <VisitorStatsSection
+          stats={visitStats}
+          dailyStats={dailyStats}
+          loading={visitorLoading}
+          error={visitorError}
+          isDark={isDark}
+          onRefresh={() => void refreshVisitorStats()}
+          onOpenAdminHistory={() => setVisitHistoryOpen(true)}
+        />
+
+        {/* 06. Developer Profile */}
         <DeveloperProfile />
       </main>
 

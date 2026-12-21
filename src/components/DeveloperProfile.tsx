@@ -129,7 +129,7 @@ export const DeveloperProfile: React.FC = () => {
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="space-y-1.5">
           <p className="text-sm font-medium text-teal-700 dark:text-teal-400">
-            05. ผู้พัฒนาเว็บไซต์
+            06. ผู้พัฒนาเว็บไซต์
           </p>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50 sm:text-3xl">
             ข้อมูลผู้พัฒนาและผลงานด้านเทคโนโลยีดิจิทัล
